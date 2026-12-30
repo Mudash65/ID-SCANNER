@@ -8,7 +8,7 @@
 
 ## 1. Project Overview
 
-**Goal**: Build an identity-document scanning application with separate capture/review and retained-record management workflows. The application supports US and UK passports, US driver's licenses, and EU member-state driver's licenses or national ID cards. Users review and correct the five requested fields before explicitly saving; record managers can search, view, and delete retained images, confirmed fields, and scan history. OCR is fallible: it assists data entry but does not prove identity or document authenticity, and the application must not claim error-free extraction. Nothing is retained until the user confirms the reviewed result; confirmed records expire 30 days after saving. The Azure region and jurisdiction-specific privacy/compliance requirements remain undecided and must be resolved before production deployment. Every module is independently testable.
+**Goal**: Build a Kenya-only identity-document scanning application for Kenyan national ID cards, with separate capture/review and retained-record management workflows. Users review and correct the five requested fields before explicitly saving; record managers can search, view, and delete retained images, confirmed fields, and scan history. OCR is fallible: it assists data entry but does not prove identity or document authenticity, and the application must not claim error-free extraction. Fields not visible or legible on a card are marked unavailable rather than inferred. Nothing is retained until the user confirms the reviewed result; confirmed records expire 30 days after saving. The Azure region and jurisdiction-specific privacy/compliance requirements remain undecided and must be resolved before production deployment. Every module is independently testable.
 
 **App Type**: SPA + API
 
@@ -54,7 +54,7 @@
 |---------------|------------|---------------------|----------------------|----------------|
 | Azure Static Web Apps | Host the React single-page application and configure its API base URL | `VITE_API_BASE_URL` | `http://localhost:7071` | Essential |
 | Azure Functions | Run document preview, confirmed-record, administration, health, and scheduled cleanup endpoints | `FUNCTIONS_WORKER_RUNTIME` | `node` | Essential |
-| Azure AI Document Intelligence | Use OCR-based `prebuilt-idDocument` structured extraction without adding separate MRZ, barcode, or NFC recognition; validate representative samples for every supported document format before release | `DOCUMENT_INTELLIGENCE_ENDPOINT` | `Mock OCR service` | Essential |
+| Azure AI Document Intelligence | Use OCR-based `prebuilt-idDocument` structured extraction without adding separate MRZ, barcode, or NFC recognition; verify Kenyan national ID card format and required-field coverage against representative samples before release | `DOCUMENT_INTELLIGENCE_ENDPOINT` | `Mock OCR service` | Essential |
 | Azure SQL | Store only user-confirmed/corrected field values and scan history; expire records 30 days after confirmation and retry failed deletions | `SQL_CONNECTION_STRING` | `Local SQL container or emulator` | Essential |
 | Azure Blob Storage | Store confirmed original images separately from Functions host data; remove each image with its SQL record at the 30-day expiry | `STORAGE_CONNECTION_STRING` | `UseDevelopmentStorage=true` | Essential |
 
@@ -114,25 +114,24 @@
 Sign In — account state:
 Email: alex.reed@company.com · Action: Sign in
 
-Document Scanner — supported document (synthetic examples):
-Document type: US Passport · Document type: UK Passport · Document type: US Driver License
-Document type: EU member-state Driver License · Document type: EU member-state National ID
+Document Scanner — supported document (synthetic example):
+Document type: Kenyan National ID card · Issuing country: Kenya
 Capture method: Upload or camera · OCR result: Review every field; no data is retained until confirmation
 
 Extraction Review — synthetic example values:
 | Field | Example value | Source | Confidence |
-| Name | ALEXANDRA MARIE REED | OCR | High |
-| Date of birth | 12 Mar 1992 | OCR | High |
-| Document number | 528491736 | OCR | High |
-| Expiry date | 18 Sep 2032 | OCR | Medium |
-| Nationality | UNITED STATES | OCR | High |
+| Name | AMINA NJERI | OCR | High |
+| Date of birth | 14 Jul 1994 | OCR | High |
+| Document number | SAMPLE-001 | OCR | High |
+| Expiry date | Not detected in this sample | OCR | Unavailable |
+| Nationality | Not detected in this sample | OCR | Unavailable |
 Every field is editable. Confidence is an extraction hint, not proof of correctness. Require the user to review and confirm before saving; allow retake or discard. If a field is not present or legible on the document, mark it unavailable and never infer it; require acknowledgement before saving and store it as unavailable. Do not silently auto-correct values or claim that identity/authenticity has been verified.
 
 Recorded Data — synthetic records:
 | Name | Document | Scanned | Retention ends |
-| ALEXANDRA MARIE REED | US Passport | 30 Dec 2026, 08:12 | 29 Jan 2027 |
-| DANIEL JAMES COLE | UK Passport | 29 Dec 2026, 16:44 | 28 Jan 2027 |
-| MORGAN TAYLOR | EU National ID | 28 Dec 2026, 14:05 | 27 Jan 2027 |
+| AMINA NJERI | Kenyan National ID | 30 Dec 2026, 08:12 | 29 Jan 2027 |
+| WANJIKU NJERI | Kenyan National ID | 29 Dec 2026, 16:44 | 28 Jan 2027 |
+| WANJIRU KAMAU | Kenyan National ID | 28 Dec 2026, 14:05 | 27 Jan 2027 |
 
 Privacy — processing statement: Images, confirmed extracted fields, and scan history are retained for 30 days from confirmation. Record access follows least-privilege policy.
 Privacy — controls: Encryption in transit and at rest · Least-privilege access · No identity values in application logs · Automatic deletion of SQL and Blob data after 30 days · Expired records are unavailable even if physical cleanup is retrying
