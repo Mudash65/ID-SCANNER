@@ -8,7 +8,7 @@
 
 ## 1. Project Overview
 
-**Goal**: Build an authenticated web application with two strict roles: Security users capture or upload supported identity documents and review only the current scan, while Admin users view, search, and delete retained document images, extracted fields, and scan history for 30 days.
+**Goal**: Build an identity-document scanning application with separate capture/review and retained-record management workflows. The application supports US and UK passports, US driver's licenses, and EU member-state driver's licenses or national ID cards. Users review and correct the five requested fields before explicitly saving; record managers can search, view, and delete retained images, confirmed fields, and scan history. OCR is fallible: it assists data entry but does not prove identity or document authenticity, and the application must not claim error-free extraction. Nothing is retained until the user confirms the reviewed result; confirmed records expire 30 days after saving. The Azure region and jurisdiction-specific privacy/compliance requirements remain undecided and must be resolved before production deployment. Every module is independently testable.
 
 **App Type**: SPA + API
 
@@ -16,7 +16,7 @@
 
 **Mode**: NEW
 
-**Deployment Plan**: Azure is recommended, but the exact Azure region and hosting configuration remain undecided.
+**Deployment Plan**: No deployment plan found
 
 ---
 
@@ -35,7 +35,7 @@
 
 ---
 
-## 3. Frontend - Web App
+## 3. Frontend — Web App
 
 | Component | Technology |
 |-----------|-----------|
@@ -52,12 +52,11 @@
 
 | Azure Service | Role in App | Environment Variable | Default Value (Local) | Classification |
 |---------------|------------|---------------------|----------------------|----------------|
-| Azure Static Web Apps | Host the React single-page application | `SWA_CLI_AUTH` | `Local dev server` | Essential |
-| Azure Functions | Run authenticated document-processing HTTP endpoints | `AZURE_FUNCTIONS_ENVIRONMENT` | `Development` | Essential |
-| Microsoft Entra External ID | Authenticate Security and Admin users and supply role claims | `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID` | `Local mock identity provider` | Essential |
-| Azure AI Document Intelligence | OCR supported identity documents and produce structured text confidence | `DOCUMENT_INTELLIGENCE_ENDPOINT`, `DOCUMENT_INTELLIGENCE_KEY` | `Mock OCR service` | Essential |
-| Azure SQL | Store extracted identity fields and scan history for 30 days | `SQL_CONNECTION_STRING` | `Local SQL container or emulator` | Essential |
-| Azure Blob Storage | Store retained original document images and associate Functions runtime storage | `STORAGE_CONNECTION_STRING` | `UseDevelopmentStorage=true` | Essential |
+| Azure Static Web Apps | Host the React single-page application and configure its API base URL | `VITE_API_BASE_URL` | `http://localhost:7071` | Essential |
+| Azure Functions | Run document preview, confirmed-record, administration, health, and scheduled cleanup endpoints | `FUNCTIONS_WORKER_RUNTIME` | `node` | Essential |
+| Azure AI Document Intelligence | Use OCR-based `prebuilt-idDocument` structured extraction without adding separate MRZ, barcode, or NFC recognition; validate representative samples for every supported document format before release | `DOCUMENT_INTELLIGENCE_ENDPOINT` | `Mock OCR service` | Essential |
+| Azure SQL | Store only user-confirmed/corrected field values and scan history; expire records 30 days after confirmation and retry failed deletions | `SQL_CONNECTION_STRING` | `Local SQL container or emulator` | Essential |
+| Azure Blob Storage | Store confirmed original images separately from Functions host data; remove each image with its SQL record at the 30-day expiry | `STORAGE_CONNECTION_STRING` | `UseDevelopmentStorage=true` | Essential |
 
 ---
 
@@ -103,32 +102,40 @@
 
 | Page | Route | Purpose | Layout |
 |------|-------|---------|--------|
-| Sign In | `/login` | Authenticate a Security or Admin user and route to the role-approved area | `header, split(form|main)` |
-| Document Scanner — Security | `/` | Security-only capture, upload, processing, and current-scan review | `header, nav, split(form|main), actions` |
-| Extraction Review — Security | `/review` | Security-only review of the current extracted identity fields; no recorded-data access | `header, nav, two-column(form+main), action-bar` |
-| Recorded Data — Admin | `/admin/records` | Search, view, and delete retained identity records; admins only | `header, nav, filters, table, action-bar` |
+| Sign In | `/login` | Sign in and continue to the appropriate application workflow | `header, split(form|main)` |
+| Document Scanner | `/` | Capture or upload a supported document and request a transient extraction preview | `header, nav, split(form|main), actions` |
+| Extraction Review | `/review` | Review and correct every extracted field; explicitly confirm before a record is saved | `header, nav, two-column(form+main), action-bar` |
+| Recorded Data | `/records` | Search, view, and delete retained identity records | `header, nav, filters, table, action-bar` |
 | Privacy | `/privacy` | Explain retention, deletion, and privacy controls | `header, nav, main, footer` |
 
 ### Sample Content
 
 ```text
 Sign In — account state:
-Email: alex.reed@company.com · Password: protected credential field · Reminder: Remember me · Action: Sign in
+Email: alex.reed@company.com · Action: Sign in
 
-Document Scanner — supported document:
+Document Scanner — supported document (synthetic examples):
 Document type: US Passport · Document type: UK Passport · Document type: US Driver License
-Document type: EU National ID · Capture method: Upload or camera · Retention: 30 days · Viewer: Admin only
+Document type: EU member-state Driver License · Document type: EU member-state National ID
+Capture method: Upload or camera · OCR result: Review every field; no data is retained until confirmation
 
-Extraction Review — extracted fields:
-| Field | Sample OCR value | Source | Confidence |
-| Name | ALEXANDRA MARIE REED | MRZ | High |
-| Date of birth | 12 Mar 1992 | MRZ / OCR | High |
-| Document number | 528491736 | MRZ | High |
+Extraction Review — synthetic example values:
+| Field | Example value | Source | Confidence |
+| Name | ALEXANDRA MARIE REED | OCR | High |
+| Date of birth | 12 Mar 1992 | OCR | High |
+| Document number | 528491736 | OCR | High |
 | Expiry date | 18 Sep 2032 | OCR | Medium |
-| Nationality | UNITED STATES | MRZ / OCR | High |
+| Nationality | UNITED STATES | OCR | High |
+Every field is editable. Confidence is an extraction hint, not proof of correctness. Require the user to review and confirm before saving; allow retake or discard. If a field is not present or legible on the document, mark it unavailable and never infer it; require acknowledgement before saving and store it as unavailable. Do not silently auto-correct values or claim that identity/authenticity has been verified.
 
-Privacy — processing statement: Identity images, extracted fields, and scan history are retained for 30 days and visible only to administrators.
-Privacy — controls: Encryption in transit and at rest · Least-privilege access · Short-lived credentials · Admin-only record access · Automatic deletion after 30 days
+Recorded Data — synthetic records:
+| Name | Document | Scanned | Retention ends |
+| ALEXANDRA MARIE REED | US Passport | 30 Dec 2026, 08:12 | 29 Jan 2027 |
+| DANIEL JAMES COLE | UK Passport | 29 Dec 2026, 16:44 | 28 Jan 2027 |
+| MORGAN TAYLOR | EU National ID | 28 Dec 2026, 14:05 | 27 Jan 2027 |
+
+Privacy — processing statement: Images, confirmed extracted fields, and scan history are retained for 30 days from confirmation. Record access follows least-privilege policy.
+Privacy — controls: Encryption in transit and at rest · Least-privilege access · No identity values in application logs · Automatic deletion of SQL and Blob data after 30 days · Expired records are unavailable even if physical cleanup is retrying
 ```
 
 ---
@@ -163,11 +170,12 @@ ID-SCANNER/
 | # | Method | Path | Description | Request Body | Response Body | Status Codes |
 |---|--------|------|-------------|-------------|--------------|-------------|
 | 1 | GET | `/api/health` | Health check | — | `{ status, services }` | 200, 503 |
-| 2 | POST | `/api/auth/sign-in` | Authenticate a user and return the Security or Admin role | `{ email, password }` | `{ session, role }` | 200, 400, 401 |
-| 3 | POST | `/api/scans` | Security-only validation and processing of an identity document, retaining it for 30 days | `multipart/form-data` with image | `{ fields, sources, confidence, expiresAt }` | 200, 403, 400, 413, 422, 503 |
-| 4 | GET | `/api/admin/scans` | List retained scan records; requires the admin role | Query: date, document type, status | `{ records, total }` | 200, 403, 503 |
-| 5 | GET | `/api/admin/scans/{scanId}` | View one retained identity record and image; requires the admin role | — | `{ fields, imageUrl, scanHistory, expiresAt }` | 200, 403, 404, 410, 503 |
-| 6 | DELETE | `/api/admin/scans/{scanId}` | Permanently delete one retained record and image; requires the admin role | — | `{ status }` | 204, 403, 404, 410 |
+| 2 | POST | `/api/scans/preview` | Validate and analyze a supported image without writing it to durable storage; return provisional extraction values, per-field confidence/source, and validation warnings | `multipart/form-data` with image and declared document type | `{ fields, sources, confidence, warnings }` | 200, 400, 413, 422, 503 |
+| 3 | POST | `/api/scans` | Save the original image and user-confirmed/corrected fields only after explicit confirmation; set expiry to 30 days after saving | `multipart/form-data` with image, document type, and confirmed fields | `{ recordId, savedAt, expiresAt }` | 201, 400, 413, 422, 503 |
+| 4 | GET | `/api/records` | List retained scan records | Query: date, document type | `{ records, total }` | 200, 400, 503 |
+| 5 | GET | `/api/records/{recordId}` | Return one retained record's confirmed fields and scan history | — | `{ fields, documentType, scannedAt, expiresAt }` | 200, 404, 410, 503 |
+| 6 | GET | `/api/records/{recordId}/image` | Stream the retained image through the API; do not return a public or long-lived storage URL | — | Image bytes | 200, 404, 410, 503 |
+| 7 | DELETE | `/api/records/{recordId}` | Delete one retained record and its image; retry partial failures and prevent access after expiry | — | — | 204, 404, 410, 503 |
 
 ---
 
